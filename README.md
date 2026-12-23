@@ -12,13 +12,13 @@ answers the Bitbucket-specific questions. Backend only, no frontend.
 
 ## Connecting
 
-In Paca's Git settings, choose Bitbucket Cloud and fill in the token form.
+In Paca's Git settings, choose Bitbucket Cloud and paste a token.
 
 | | Access token (recommended) | Atlassian API token |
 |---|---|---|
 | Created in | Repository, project or workspace settings → Access tokens (project and workspace tokens need Premium) | id.atlassian.com → Security → API tokens, **with scopes** |
 | Acts as | its own bot account | you |
-| Form | token + `workspace` or `workspace/repository` | token + Atlassian e-mail (workspace/repository optional) |
+| Form | token only | token + Atlassian e-mail |
 | Git user name (automatic) | `x-token-auth` | `x-bitbucket-api-token-auth` |
 
 App passwords are deprecated by Atlassian and are not supported.
@@ -35,25 +35,14 @@ API token scopes (each ends in `:bitbucket`): `read:user`, `read:workspace`,
 Without them nobody can start an agent with a comment or a review request
 (CI failures and automatic reviews do not need the check).
 
-Other fields:
-
-* **Mention name**: what people type after `@` to call the agent. Picking the
-  account from Bitbucket's own `@` menu works too.
-* **Token expiry date**: Bitbucket does not report it, so Paca only warns if you
-  enter it.
-* **Read-only token**: optional; handed to agents that only need to clone.
-* **Webhook secret**: optional. Paca registers webhooks itself and generates a
-  secret. Set your own only if you will add the webhook by hand.
+**After connecting with an access token**, link each repository by typing
+`workspace/repository`. Bitbucket does not let such a token list what it can
+reach, so the repository picker stays empty, and access is checked at linking
+time. To call an agent in a comment, type `@paca`, or pick the token's account
+from Bitbucket's own `@` menu.
 
 The instance needs `ENCRYPTION_KEY` (64 hex characters); tokens and webhook
 secrets are stored encrypted with it.
-
-### Webhook by hand
-
-Repository settings → Webhooks: paste the URL Paca shows, set the same secret,
-and select: repository push, build status created and updated; pull request
-created, updated, merged, declined, approved, changes request created, comment
-created and updated.
 
 ## What works differently on Bitbucket
 

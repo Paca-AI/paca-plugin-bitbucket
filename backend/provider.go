@@ -251,6 +251,11 @@ func (p *bbProvider) ListRepositories(_ context.Context, req gp.ListReposRequest
 			return out, gp.Errorf(gp.CodeValidation, "invalid cursor")
 		}
 	}
+	// An access token cannot list what it covers; its repository is linked by
+	// typing workspace/repository.
+	if rec.Email == "" && rec.Workspace == "" {
+		return out, nil
+	}
 	spaces, err := p.workspaces(rec)
 	if err != nil {
 		return out, err

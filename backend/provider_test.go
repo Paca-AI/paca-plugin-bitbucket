@@ -129,11 +129,11 @@ func TestSetupRejections(t *testing.T) {
 	newFakeBB(t)
 	p := newBBProvider(newMemStore())
 	for name, params := range map[string]map[string]string{
-		"access token without a workspace": {fieldToken: fakeNewToken},
-		"wrong token":                      {fieldToken: "nope", fieldScope: "acme"},
-		"wrong repository":                 {fieldToken: fakeNewToken, fieldScope: "acme/nope"},
-		"bad date":                         {fieldToken: fakeNewToken, fieldScope: "acme", fieldExpires: "soon"},
-		"short secret":                     {fieldToken: fakeNewToken, fieldScope: "acme", fieldWebhookSecret: "short"},
+		"wrong token alone": {fieldToken: "nope"},
+		"wrong token":       {fieldToken: "nope", fieldScope: "acme"},
+		"wrong repository":  {fieldToken: fakeNewToken, fieldScope: "acme/nope"},
+		"bad date":          {fieldToken: fakeNewToken, fieldScope: "acme", fieldExpires: "soon"},
+		"short secret":      {fieldToken: fakeNewToken, fieldScope: "acme", fieldWebhookSecret: "short"},
 	} {
 		step, _ := p.BeginIdentitySetup(bg, gp.BeginSetupRequest{Scope: gp.SetupShared, Host: host, WebhookURL: "https://paca.test/h"})
 		if _, err := p.CompleteIdentitySetup(bg, gp.CompleteSetupRequest{State: step.State, Params: params}); code(err) != gp.CodeValidation {
@@ -271,5 +271,46 @@ func TestUpdateMergeAndThreads(t *testing.T) {
 	}
 	if _, err := p.UpdateChangeRequest(bg, gp.UpdateCRRequest{Target: fixtureTarget, Number: "1", State: &open}); code(err) != gp.CodeValidation {
 		t.Errorf("reopen: %v", err)
+	}
+}
+
+func TestSetupWithAccessTokenOnly(t *testing.T) {
+	newFakeBB(t)
+	p := newBBProvider(newMemStore())
+	step, err := p.BeginIdentitySetup(bg, gp.BeginSetupRequest{Scope: gp.SetupShared, Host: "bitbucket.org", WebhookURL: "https://paca.test/h"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(step.Form) != 2 {
+		t.Errorf("form = %+v", step.Form)
+	}
+	id, err := p.CompleteIdentitySetup(bg, gp.CompleteSetupRequest{State: step.State, Params: map[string]string{fieldToken: fakeNewToken}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := p.ListRepositories(bg, gp.ListReposRequest{Identity: id.Ref})
+	if err != nil || len(page.Items) != 0 {
+		t.Errorf("listing = %+v %v", page, err)
+	}
+	got, err := p.ResolveRepository(bg, gp.ResolveRepoRequest{PathOrURL: fixtureRepo.FullPath, Candidates: []gp.IdentityRef{id.Ref}})
+	if err != nil || got.Repository.Ref.FullPath != fixtureRepo.FullPath {
+		t.Errorf("resolve = %+v %v", got, err)
+	}
+}
+
+func TestSetupDropsEmailGivenWithAccessToken(t *testing.T) {
+	newFakeBB(t)
+	st := newMemStore()
+	p := newBBProvider(st)
+	step, err := p.BeginIdentitySetup(bg, gp.BeginSetupRequest{Scope: gp.SetupShared, Host: "bitbucket.org", WebhookURL: "https://paca.test/h"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := p.CompleteIdentitySetup(bg, gp.CompleteSetupRequest{State: step.State, Params: map[string]string{fieldToken: fakeNewToken, fieldEmail: fakeEmail}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := st.identities[id.Ref.ID]; got.Email != "" || id.Kind != gp.IdentityBotUser {
+		t.Errorf("identity = %+v, stored e-mail %q", id, got.Email)
 	}
 }

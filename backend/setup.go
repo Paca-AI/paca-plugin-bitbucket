@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"regexp"
 	"strings"
 	"time"
@@ -71,11 +72,6 @@ func (p *bbProvider) BeginIdentitySetup(_ context.Context, req gp.BeginSetupRequ
 		Form: []gp.FormField{
 			{Name: fieldToken, Label: "Token", Secret: true, Required: true, Help: "An access token or an API token with the scopes above."},
 			{Name: fieldEmail, Label: "Atlassian e-mail", Help: "Only for an API token. Leave empty for an access token."},
-			{Name: fieldScope, Label: "Workspace or repository", Help: "\"workspace\" or \"workspace/repository\". Required for an access token; optional limit for an API token."},
-			{Name: fieldHandle, Label: "Mention name", Help: "What people type after @ to call the agent in a comment."},
-			{Name: fieldExpires, Label: "Token expiry date", Help: "YYYY-MM-DD. Bitbucket does not report it; Paca warns before it passes."},
-			{Name: fieldReadToken, Label: "Read-only token", Secret: true, Help: "Optional, same type as the token: handed to agents that only need to clone."},
-			{Name: fieldWebhookSecret, Label: "Webhook secret", Secret: true, Help: "Optional, at least 16 characters. Set it only to register webhooks by hand."},
 		},
 	}, nil
 }
@@ -112,9 +108,6 @@ func (p *bbProvider) CompleteIdentitySetup(_ context.Context, req gp.CompleteSet
 			return none, gp.Errorf(gp.CodeValidation, "expected workspace or workspace/repository")
 		}
 		rec.Workspace, rec.Repo = ws, slug
-	}
-	if rec.Email == "" && rec.Workspace == "" {
-		return none, gp.Errorf(gp.CodeValidation, "an access token needs its workspace or workspace/repository; an API token needs the Atlassian e-mail")
 	}
 	if d := param(fieldExpires); d != "" {
 		t, err := time.Parse("2006-01-02", d)
@@ -157,12 +150,25 @@ func (p *bbProvider) validateToken(rec *identityRecord) error {
 	}
 	api := rec.api()
 	var me bbAccount
-	err := api.get("/user", &me)
-	if err != nil && rec.Email != "" {
+	resp, err := api.request("GET", "/user", nil, nil)
+	// An e-mail typed next to an access token makes Basic auth fail. If the
+	// token works as a bearer token, it is an access token: drop the e-mail.
+	if err != nil && rec.Email != "" && resp.status == 401 {
+		bearer := &bbAPI{token: rec.Token}
+		if r, berr := bearer.request("GET", "/user", nil, nil); berr == nil || r.status == 403 {
+			rec.Email, api, resp, err = "", bearer, r, berr
+		}
+	}
+	// Access tokens may not ask who they are (403), and cannot name what they
+	// cover, so only a 401 says the token itself is bad. Repository access is
+	// checked when a repository is linked.
+	if err != nil && (rec.Email != "" || resp.status != 403) {
 		return rejected(err)
 	}
-	// Access tokens are not guaranteed to be able to ask who they are.
 	if err == nil {
+		if jerr := json.Unmarshal([]byte(resp.body), &me); jerr != nil {
+			return gp.Errorf(gp.CodeInternal, "Bitbucket returned an unreadable response")
+		}
 		rec.AccountID, rec.UUID = me.AccountID, me.UUID
 	}
 	if rec.Handle == "" {
@@ -188,7 +194,7 @@ func (p *bbProvider) validateToken(rec *identityRecord) error {
 			rec.Name += " · " + strings.Trim(rec.Workspace+"/"+rec.Repo, "/")
 		}
 	default:
-		rec.Name = "Access token · " + strings.Trim(rec.Workspace+"/"+rec.Repo, "/")
+		rec.Name = strings.TrimSuffix("Access token · "+strings.Trim(rec.Workspace+"/"+rec.Repo, "/"), " · ")
 	}
 	return nil
 }
