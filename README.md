@@ -6,9 +6,17 @@ answers the Bitbucket-specific questions. Backend only, no frontend.
 
 **Bitbucket Data Center / Server is not supported.**
 
-> **Status: not yet tested against real Bitbucket.** It passes the SDK
-> conformance suite against a fake written from Atlassian's documentation. See
-> [Not verified against Bitbucket](#not-verified-against-bitbucket).
+> **Status:** tested on Bitbucket Cloud with a repository access token. Atlassian
+> API tokens are not yet tested. See [What has been tested](#what-has-been-tested).
+
+> [!IMPORTANT]
+> Paca gives `ENCRYPTION_KEY` only to plugins on its allowlist, and this plugin is
+> not on the default one. Set this on the Paca API (it replaces the default, so
+> keep the other entries):
+>
+> ```
+> PLUGINS_ENCRYPTION_KEY_ALLOWLIST=com.paca.github,com.paca.gitlab,com.paca.smtp,com.paca.webhook,com.paca.bitbucket
+> ```
 
 ## Connecting
 
@@ -38,8 +46,8 @@ Without them nobody can start an agent with a comment or a review request
 **After connecting with an access token**, link each repository by typing
 `workspace/repository`. Bitbucket does not let such a token list what it can
 reach, so the repository picker stays empty, and access is checked at linking
-time. To call an agent in a comment, type `@paca`, or pick the token's account
-from Bitbucket's own `@` menu.
+time. To call an agent in a comment, type `@paca`. Bitbucket's `@` menu may not
+offer the token's account.
 
 The instance needs `ENCRYPTION_KEY` (64 hex characters); tokens and webhook
 secrets are stored encrypted with it.
@@ -82,32 +90,32 @@ tinygo build -target=wasip1 -buildmode=c-shared -o backend.wasm .
 
 The tests run the SDK conformance suite against an in-process fake Bitbucket.
 
-## Not verified against Bitbucket
+## What has been tested
 
-Nothing here has talked to bitbucket.org. Check these first on a sandbox
-workspace:
+Against bitbucket.org, with a repository access token and a private repository:
 
-1. **Access tokens and admin endpoints.** That a repository, project or
-   workspace access token may call
-   `/workspaces/{ws}/permissions/repositories/{repo}`, branch restrictions and
-   webhook management. If the first is refused, no one can start an agent with
-   that kind of token.
-2. **Access tokens and `GET /user`.** If it is refused, the bot's account id is
-   learned from its first comment or pull request; until then only a typed
-   `@name` is recognised.
-3. **Repository access tokens** listing and reading their repository, and the
-   `role=member` / `role=contributor` filters with any access token.
-4. **The mention format** `@{account_id}` in comment text.
-5. **Webhook payloads**, above all `commit_status` (whether it carries
-   `refname`, and the form of its commit link), and `reviewers` / `draft` on
-   pull request events.
-6. **Commit hashes**: that pull request payloads use 12-character hashes and
-   that build statuses accept them.
-7. **Pagination links** of the diffstat after its redirect (a link using
-   repository UUIDs would be refused as a cursor).
-8. **Code search** with an access token (Atlassian documents that some
-   authentication methods are refused).
-9. **Pipeline logs**: matching a status URL to a run by build number, the
-   redirect to log storage, and the `Range` header.
-10. The migration and store against Paca's plugin database runtime (the SQL was
-    checked on a plain PostgreSQL 16 only), and loading the WASM module in Paca.
+- Connecting with only the token, linking and unlinking a repository, webhook
+  registration, delivery and removal.
+- Creating a branch from a task; opening a pull request, editing its title,
+  requesting a reviewer, squash merging; linking a pull request to its task by ID.
+- Reading pull requests, changed files, diff, reviews, review threads, comments
+  and files; checks and Pipelines logs.
+- Commenting, reviewing with an inline comment, replying to and resolving a
+  thread, requesting changes and approving.
+- A typed `@paca` comment and a new commit on a pull request start agent runs
+  (mention and automatic review).
+- Git read and write credentials are issued.
+
+Such a token is refused `GET /user` and **code search**, so code search does not
+work with it.
+
+Not yet tested on real Bitbucket:
+
+1. Atlassian API tokens, and project or workspace access tokens, including
+   listing repositories with them.
+2. Starting an agent from CI failure, review feedback or a review request. The
+   first two need a pull request opened by an agent.
+3. Picking a mention from the `@` menu (`@{account_id}`).
+4. Branch restrictions, draft pull requests, pull requests from forks.
+5. Merge and rebase merge methods, agent status on a commit.
+6. Long listings that need pagination, and pipelines with several steps.
