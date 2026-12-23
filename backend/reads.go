@@ -480,6 +480,17 @@ func pipelineNumber(raw string) (int64, bool) {
 // pipelineLog is the log of the first failed step of the Pipelines run a status
 // points at; empty when there is none.
 func pipelineLog(api *bbAPI, repo, sha string, build int64, tail int) (string, error) {
+	// Pull requests report 12-character hashes, but the pipeline search only
+	// matches full ones.
+	if len(sha) < 40 {
+		var c struct {
+			Hash string `json:"hash"`
+		}
+		if err := api.get(repo+"/commit/"+url.PathEscape(sha), &c); err != nil {
+			return "", err
+		}
+		sha = c.Hash
+	}
 	q := url.Values{"target.commit.hash": {sha}, "sort": {"-created_on"}, "pagelen": {"100"}}
 	var runs bbPage[struct {
 		UUID        string `json:"uuid"`

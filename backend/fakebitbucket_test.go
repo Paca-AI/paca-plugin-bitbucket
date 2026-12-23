@@ -270,6 +270,10 @@ func (g *fakeBB) fetch(method, raw string, headers map[string]string, body strin
 	case "pipelines":
 		switch {
 		case len(rest) == 1:
+			// Real Bitbucket only matches full commit hashes here.
+			if q.Get("target.commit.hash") != fakeHeadFull {
+				return ok(200, map[string]any{"values": []any{}})
+			}
 			return ok(200, map[string]any{"values": []any{map[string]any{"uuid": "{run-7}", "build_number": 7}}})
 		case len(rest) == 3:
 			return ok(200, map[string]any{"values": []any{
@@ -328,6 +332,8 @@ func diffstats() []any {
 
 func (g *fakeBB) commit(method, path string, rest []string, q url.Values, in map[string]any) (*plugin.FetchResponse, error) {
 	switch {
+	case len(rest) == 1 && method == "GET" && strings.HasPrefix(fakeHeadFull, rest[0]):
+		return ok(200, map[string]any{"hash": fakeHeadFull})
 	case len(rest) == 2 && rest[1] == "statuses":
 		if !strings.HasPrefix(fakeHeadFull, rest[0]) {
 			return page([]any{}, path, q)
